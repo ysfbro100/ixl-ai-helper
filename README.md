@@ -14,3 +14,10 @@ This version targets Gemini only. Gemini's page layout can change; if its upload
 To update an existing installation, replace `service_worker.js` and `manifest.json` in the folder selected by **Load unpacked**, then press the extension's **Reload** button on `chrome://extensions`. The manifest adds clipboard-write permission so Gemini's completed answer can be copied. Future behavior fixes can be made by replacing only `service_worker.js`.
 
 The screenshot is read from the visible IXL tab and passed to Gemini. This extension does not send the screenshot to a separate service. Use it only with accounts and coursework where AI assistance is allowed.
+
+## Troubleshooting
+
+- **Service worker: inactive** is normally expected: Chrome suspends Manifest V3 workers while idle and wakes them for extension events.
+- Check `chrome://extensions/shortcuts` and make sure **Alt+T** is assigned to this extension.
+- Keep IXL and Gemini open in Chrome, then press **Alt+T** while the IXL question is visible. The blue glow confirms the shortcut ran.
+- If the shortcut does nothing, reload the extension. If Chrome shows an error, open the service worker from `chrome://extensions`, check its Console, and use the first red error to diagnose it.
