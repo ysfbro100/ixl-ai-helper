@@ -157,7 +157,7 @@ async function sendScreenshotToGemini(screenshot) {
   if (attachedPolls < 3) {
     throw new Error("Gemini never showed the screenshot attachment. I did not send the prompt.");
   }
-  await new Promise(resolve => setTimeout(resolve, 800));
+  await new Promise(resolve => setTimeout(resolve, 1300));
 
   const prompt = "Give me the straightforward answer to this IXL question.";
   composer.focus();
