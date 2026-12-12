@@ -1,0 +1,16 @@
+# IXL Screenshot to AI (Chrome extension)
+
+Press **Alt+T** while an IXL question is visible and a Gemini tab is open. A blue glow briefly appears, then the extension captures the visible IXL tab, switches to Gemini, attaches the screenshot, enters “Give me the straightforward answer to this IXL question.”, and waits for Gemini's Send button before clicking it. When Gemini finishes, it copies the response to the clipboard.
+
+This version targets Gemini only. Gemini's page layout can change; if its upload, send, or response controls are incompatible, the extension reports an error and may leave the prompt ready for manual sending.
+
+## Install
+
+1. Open `chrome://extensions` and enable **Developer mode**.
+2. Choose **Load unpacked** and select this folder.
+3. Keep an IXL question and a Gemini tab open.
+4. If Alt+T is already in use, open `chrome://extensions/shortcuts` and assign another available shortcut.
+
+To update an existing installation, replace `service_worker.js` and `manifest.json` in the folder selected by **Load unpacked**, then press the extension's **Reload** button on `chrome://extensions`. The manifest adds clipboard-write permission so Gemini's completed answer can be copied. Future behavior fixes can be made by replacing only `service_worker.js`.
+
+The screenshot is read from the visible IXL tab and passed to Gemini. This extension does not send the screenshot to a separate service. Use it only with accounts and coursework where AI assistance is allowed.

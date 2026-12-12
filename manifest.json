@@ -1,0 +1,30 @@
+{
+  "manifest_version": 3,
+  "name": "IXL Screenshot to AI",
+  "version": "1.0.0",
+  "description": "Capture an IXL question with F7 and send it to an open AI chat tab.",
+  "permissions": ["tabs", "scripting", "activeTab", "windows", "notifications", "clipboardWrite"],
+  "host_permissions": [
+    "https://*.ixl.com/*",
+    "https://claude.ai/*",
+    "https://*.claude.ai/*",
+    "https://gemini.google.com/*",
+    "https://copilot.microsoft.com/*",
+    "https://perplexity.ai/*",
+    "https://*.perplexity.ai/*",
+    "https://grok.com/*",
+    "https://poe.com/*",
+    "https://*.poe.com/*"
+  ],
+  "background": {
+    "service_worker": "service_worker.js"
+  },
+  "commands": {
+    "capture-and-send": {
+      "suggested_key": {
+        "default": "Alt+T"
+      },
+      "description": "Capture the IXL question and send it to an open AI chat"
+    }
+  }
+}
