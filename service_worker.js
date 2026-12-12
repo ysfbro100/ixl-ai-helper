@@ -94,7 +94,9 @@ async function sendScreenshotToGemini(screenshot) {
   const file = new File([await response.blob()], "ixl-question.png", {
     type: "image/png"
   });
-  const fileInput = [...document.querySelectorAll('input[type="file"]')]
+  const fileInput = deepQueryAll('input-companion-uploader input[type="file"]')[0] ||
+    deepQueryAll('input[type="file"][name="Filedata"]')[0] ||
+    deepQueryAll('input[type="file"]')
     .find(input => !input.accept || /image|png|jpe?g/i.test(input.accept));
   if (!fileInput) {
     throw new Error("Gemini's image upload control was not found.");
@@ -109,25 +111,12 @@ async function sendScreenshotToGemini(screenshot) {
     throw new Error("Gemini's prompt box was not found.");
   }
 
-  const countFilenameInComposer = () => {
-    let current = composer;
-    let count = 0;
-    for (let depth = 0; current && depth < 10; depth += 1) {
-      const text = (current.innerText || current.textContent || "").toLowerCase();
-      count = Math.max(count, text.split(file.name.toLowerCase()).length - 1);
-      const root = current.getRootNode();
-      current = current.parentElement || root.host || null;
-    }
-    return count;
-  };
   const imagePreviewSources = () => deepQueryAll("img")
     .filter(image => image.getClientRects().length > 0 &&
       image.complete &&
-      image.naturalWidth > 0 &&
-      (/^(blob:|data:)/i.test(image.currentSrc || image.src) ||
-        (image.alt || "").includes(file.name)))
+      image.naturalWidth >= 256 &&
+      /^blob:/i.test(image.currentSrc || image.src))
     .map(image => image.currentSrc || image.src);
-  const previousFilenameCount = countFilenameInComposer();
   const previousPreviewSources = new Set(imagePreviewSources());
 
   const transfer = new DataTransfer();
@@ -136,17 +125,16 @@ async function sendScreenshotToGemini(screenshot) {
   fileInput.dispatchEvent(new Event("input", { bubbles: true }));
   fileInput.dispatchEvent(new Event("change", { bubbles: true }));
 
-  showPageToast("Waiting for the screenshot to attach...", "#1976d2");
+  showPageToast("Waiting for Gemini to finish loading the screenshot...", "#1976d2");
   let attachedPolls = 0;
   for (let attempt = 0; attempt < 120; attempt += 1) {
     const newPreview = imagePreviewSources().some(source =>
       !previousPreviewSources.has(source)
     );
-    const newFilename = countFilenameInComposer() > previousFilenameCount;
     const uploading = deepQueryAll('[aria-busy="true"], [role="progressbar"]')
       .some(element => element.getClientRects().length > 0);
 
-    if ((newPreview || newFilename) && !uploading) {
+    if (newPreview && !uploading) {
       attachedPolls += 1;
       if (attachedPolls >= 3) break;
     } else {
@@ -155,7 +143,7 @@ async function sendScreenshotToGemini(screenshot) {
     await new Promise(resolve => setTimeout(resolve, 250));
   }
   if (attachedPolls < 3) {
-    throw new Error("Gemini never showed the screenshot attachment. I did not send the prompt.");
+    throw new Error("Gemini did not finish loading the screenshot preview. I did not send the prompt.");
   }
   await new Promise(resolve => setTimeout(resolve, 1300));
 
