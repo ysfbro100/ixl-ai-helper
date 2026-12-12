@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "IXL Screenshot to AI",
-  "version": "1.0.0",
-  "description": "Capture an IXL question with F7 and send it to an open AI chat tab.",
+  "version": "1.0.1",
+  "description": "Capture an IXL question with Alt+T and send it to Gemini.",
   "permissions": ["tabs", "scripting", "activeTab", "windows", "notifications", "clipboardWrite"],
   "host_permissions": [
     "https://*.ixl.com/*",

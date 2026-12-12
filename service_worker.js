@@ -132,28 +132,75 @@ async function sendScreenshotToGemini(screenshot) {
   const before = getResponses();
   const previousText = before.length ? before[before.length - 1].text : "";
 
-  let sendButton;
-  for (let attempt = 0; attempt < 60; attempt += 1) {
-    sendButton = [...document.querySelectorAll("button")].find(button => {
-      const label = [
-        button.getAttribute("aria-label"),
-        button.getAttribute("title"),
-        button.getAttribute("data-testid"),
-        button.innerText
-      ].filter(Boolean).join(" ").toLowerCase();
-      return button.getClientRects().length > 0 &&
-        !button.disabled &&
-        (button.type === "submit" || /\b(send|submit)\b/.test(label));
+  const composerText = () => composer instanceof HTMLTextAreaElement
+    ? composer.value.trim()
+    : (composer.innerText || "").trim();
+  const responseStarted = () => {
+    const answers = getResponses();
+    const generating = [...document.querySelectorAll("button")].some(button => {
+      const label = `${button.getAttribute("aria-label") || ""} ${button.innerText || ""}`.toLowerCase();
+      return /\bstop\b|\bcancel\b/.test(label);
     });
-    if (sendButton) break;
-    await new Promise(resolve => setTimeout(resolve, 200));
-  }
-  if (!sendButton) {
-    throw new Error("Gemini's Send button stayed unavailable. The prompt is ready to send manually.");
+    return generating || answers.length > before.length ||
+      (answers.length > 0 && answers[answers.length - 1].text !== previousText);
+  };
+  const enter = (type) => composer.dispatchEvent(new KeyboardEvent(type, {
+    key: "Enter",
+    code: "Enter",
+    keyCode: 13,
+    which: 13,
+    bubbles: true,
+    cancelable: true
+  }));
+  enter("keydown");
+  enter("keypress");
+  enter("keyup");
+  await new Promise(resolve => setTimeout(resolve, 600));
+
+  if (!responseStarted() && composerText()) {
+    let sendButton;
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const buttons = [...document.querySelectorAll("button")];
+      sendButton = buttons.find(button => {
+        const label = [
+          button.getAttribute("aria-label"),
+          button.getAttribute("title"),
+          button.getAttribute("data-testid"),
+          button.innerText
+        ].filter(Boolean).join(" ").toLowerCase();
+        return button.getClientRects().length > 0 &&
+          !button.disabled &&
+          /\bsend\b/.test(label);
+      });
+      if (!sendButton) {
+        sendButton = buttons.find(button =>
+          button.getClientRects().length > 0 &&
+          !button.disabled &&
+          button.type === "submit"
+        );
+      }
+      if (sendButton) break;
+      await new Promise(resolve => setTimeout(resolve, 200));
+    }
+
+    if (!sendButton) {
+      throw new Error("Enter did not submit and Gemini's Send button was not found. The prompt is still ready.");
+    }
+    sendButton.click();
+    await new Promise(resolve => setTimeout(resolve, 800));
   }
 
-  sendButton.click();
-  showPageToast("Sent to Gemini. I'll copy the answer when it finishes.", "#1976d2");
+  if (!responseStarted() && composerText()) {
+    const form = composer.closest("form");
+    if (form) {
+      form.requestSubmit();
+      await new Promise(resolve => setTimeout(resolve, 800));
+    } else {
+      throw new Error("Gemini did not submit the prompt. Please press Enter manually.");
+    }
+  }
+
+  showPageToast("Prompt submitted. I'll copy the answer when Gemini finishes.", "#1976d2");
 
   (async () => {
     let lastText = "";
@@ -164,7 +211,13 @@ async function sendScreenshotToGemini(screenshot) {
       const latest = answers.length ? answers[answers.length - 1] : null;
       const isNew = latest &&
         (answers.length > before.length || latest.text !== previousText);
-      if (!isNew) continue;
+      if (!isNew) {
+        if (second >= 12 && composerText() && !responseStarted()) {
+          showPageToast("Gemini hasn't started replying. Press Enter or Send manually.", "#b45309");
+          return;
+        }
+        continue;
+      }
 
       if (latest.text === lastText) {
         stableSeconds += 1;
@@ -184,10 +237,36 @@ async function sendScreenshotToGemini(screenshot) {
           showPageToast("Gemini answer copied to clipboard.", "#16803c");
           return;
         } catch (error) {
-          console.error("Could not copy the Gemini answer:", error);
-          showPageToast("Gemini finished, but automatic copy failed. Please copy the answer manually.", "#b45309");
-          return;
+          console.error("Could not copy the Gemini answer with the Clipboard API:", error);
         }
+
+        const copyField = document.createElement("textarea");
+        copyField.value = latest.text;
+        copyField.setAttribute("readonly", "");
+        copyField.style.cssText = "position:fixed;left:-9999px;top:0";
+        document.body.appendChild(copyField);
+        copyField.select();
+        const copied = document.execCommand("copy");
+        copyField.remove();
+        if (copied) {
+          showPageToast("Gemini answer copied to clipboard.", "#16803c");
+        } else {
+          const copyButton = [...document.querySelectorAll("button")].reverse().find(button => {
+            const label = [
+              button.getAttribute("aria-label"),
+              button.getAttribute("title"),
+              button.innerText
+            ].filter(Boolean).join(" ").toLowerCase();
+            return button.getClientRects().length > 0 && /\bcopy\b/.test(label);
+          });
+          if (copyButton) {
+            copyButton.click();
+            showPageToast("Used Gemini's Copy button. Check your clipboard.", "#16803c");
+          } else {
+            showPageToast("Gemini finished, but copy failed. Please copy the answer manually.", "#b45309");
+          }
+        }
+        return;
       }
     }
     showPageToast("Still waiting for Gemini's answer. Copy it manually when ready.", "#b45309");
