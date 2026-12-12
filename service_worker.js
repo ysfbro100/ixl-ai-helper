@@ -52,6 +52,21 @@ function showBlueAura() {
 }
 
 async function sendScreenshotToGemini(screenshot) {
+  function deepQueryAll(selector, root = document) {
+    const found = [];
+    const visited = new Set();
+    const visit = currentRoot => {
+      if (!currentRoot?.querySelectorAll || visited.has(currentRoot)) return;
+      visited.add(currentRoot);
+      for (const element of currentRoot.querySelectorAll(selector)) found.push(element);
+      for (const element of currentRoot.querySelectorAll("*")) {
+        if (element.shadowRoot) visit(element.shadowRoot);
+      }
+    };
+    visit(root);
+    return [...new Set(found)];
+  }
+
   function showPageToast(text, color) {
     const previous = document.getElementById("ixl-ai-helper-status");
     previous?.remove();
@@ -91,11 +106,11 @@ async function sendScreenshotToGemini(screenshot) {
   fileInput.dispatchEvent(new Event("input", { bubbles: true }));
   fileInput.dispatchEvent(new Event("change", { bubbles: true }));
 
-  const composer = document.querySelector(
+  const composer = deepQueryAll(
     'rich-textarea [contenteditable="true"], ' +
     '[contenteditable="true"][role="textbox"], ' +
     '[contenteditable="true"], textarea'
-  );
+  )[0];
   if (!composer) {
     throw new Error("Gemini's prompt box was not found.");
   }
@@ -123,11 +138,29 @@ async function sendScreenshotToGemini(screenshot) {
   }
 
   const getResponses = () => {
-    const modelResponses = [...document.querySelectorAll("model-response")];
-    const roleResponses = [...document.querySelectorAll('[data-message-author-role="assistant"]')];
+    const modelResponses = deepQueryAll("model-response");
+    const roleResponses = deepQueryAll('[data-message-author-role="assistant"]');
     return (modelResponses.length ? modelResponses : roleResponses)
       .map(node => ({ node, text: (node.innerText || "").trim() }))
       .filter(item => item.text);
+  };
+  const getAnswerText = responseNode => {
+    const markdown = deepQueryAll(".markdown-main-panel", responseNode);
+    const modelText = deepQueryAll(".model-response-text", responseNode);
+    const markdownBlocks = deepQueryAll(".markdown", responseNode);
+    const messageContent = deepQueryAll("message-content", responseNode);
+    const source = markdown[0] || modelText[0] || markdownBlocks[0] || messageContent[0];
+    if (!source) return "";
+    const clone = source.cloneNode(true);
+    clone.querySelectorAll(
+      'button, [role="button"], svg, img, input, textarea, ' +
+      '[aria-label*="copy" i], [class*="attachment" i]'
+    ).forEach(element => element.remove());
+    return (clone.innerText || clone.textContent || "")
+      .replace(/^\s*Gemini\s+(?:said|says)\s*:?\s*/i, "")
+      .replace(/\bixl-question\.png\b/gi, "")
+      .replace(/Give me the straightforward answer to this IXL question\.?/gi, "")
+      .trim();
   };
   const before = getResponses();
   const previousText = before.length ? before[before.length - 1].text : "";
@@ -137,7 +170,7 @@ async function sendScreenshotToGemini(screenshot) {
     : (composer.innerText || "").trim();
   const responseStarted = () => {
     const answers = getResponses();
-    const generating = [...document.querySelectorAll("button")].some(button => {
+    const generating = deepQueryAll("button").some(button => {
       const label = `${button.getAttribute("aria-label") || ""} ${button.innerText || ""}`.toLowerCase();
       return /\bstop\b|\bcancel\b/.test(label);
     });
@@ -160,7 +193,7 @@ async function sendScreenshotToGemini(screenshot) {
   if (!responseStarted() && composerText()) {
     let sendButton;
     for (let attempt = 0; attempt < 60; attempt += 1) {
-      const buttons = [...document.querySelectorAll("button")];
+      const buttons = deepQueryAll("button");
       sendButton = buttons.find(button => {
         const label = [
           button.getAttribute("aria-label"),
@@ -195,9 +228,11 @@ async function sendScreenshotToGemini(screenshot) {
     if (form) {
       form.requestSubmit();
       await new Promise(resolve => setTimeout(resolve, 800));
-    } else {
-      throw new Error("Gemini did not submit the prompt. Please press Enter manually.");
     }
+  }
+
+  if (!responseStarted() && composerText()) {
+    throw new Error("Gemini did not start the request. The screenshot and prompt are still unsent.");
   }
 
   showPageToast("Prompt submitted. I'll copy the answer when Gemini finishes.", "#1976d2");
@@ -226,14 +261,19 @@ async function sendScreenshotToGemini(screenshot) {
         stableSeconds = 0;
       }
 
-      const generating = [...document.querySelectorAll("button")].some(button => {
+      const generating = deepQueryAll("button").some(button => {
         const label = `${button.getAttribute("aria-label") || ""} ${button.innerText || ""}`.toLowerCase();
         return /\bstop\b|\bcancel\b/.test(label);
       });
 
       if (stableSeconds >= 5 && !generating) {
+        const answer = getAnswerText(latest.node);
+        if (!answer || /ixl-question\.png/i.test(answer)) {
+          showPageToast("Gemini finished, but I couldn't isolate its answer. Nothing was copied.", "#b45309");
+          return;
+        }
         try {
-          await navigator.clipboard.writeText(latest.text);
+          await navigator.clipboard.writeText(answer);
           showPageToast("Gemini answer copied to clipboard.", "#16803c");
           return;
         } catch (error) {
@@ -241,7 +281,7 @@ async function sendScreenshotToGemini(screenshot) {
         }
 
         const copyField = document.createElement("textarea");
-        copyField.value = latest.text;
+        copyField.value = answer;
         copyField.setAttribute("readonly", "");
         copyField.style.cssText = "position:fixed;left:-9999px;top:0";
         document.body.appendChild(copyField);
@@ -251,20 +291,7 @@ async function sendScreenshotToGemini(screenshot) {
         if (copied) {
           showPageToast("Gemini answer copied to clipboard.", "#16803c");
         } else {
-          const copyButton = [...document.querySelectorAll("button")].reverse().find(button => {
-            const label = [
-              button.getAttribute("aria-label"),
-              button.getAttribute("title"),
-              button.innerText
-            ].filter(Boolean).join(" ").toLowerCase();
-            return button.getClientRects().length > 0 && /\bcopy\b/.test(label);
-          });
-          if (copyButton) {
-            copyButton.click();
-            showPageToast("Used Gemini's Copy button. Check your clipboard.", "#16803c");
-          } else {
-            showPageToast("Gemini finished, but copy failed. Please copy the answer manually.", "#b45309");
-          }
+          showPageToast("Gemini finished, but copying failed. Nothing else was copied.", "#b45309");
         }
         return;
       }
