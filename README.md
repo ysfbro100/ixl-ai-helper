@@ -1,6 +1,6 @@
 # IXL Screenshot to AI (Chrome extension)
 
-Press **Alt+T** while an IXL question is visible and a Gemini tab is open. A blue glow briefly appears, then the extension captures the visible IXL tab, switches to Gemini, attaches the screenshot, enters “Give me the straightforward answer to this IXL question.”, tries Enter and falls back to Gemini's Send button. When Gemini finishes, it copies only recognized response content; if it can't isolate the answer, it copies nothing.
+Press **Alt+T** while an IXL question is visible and a Gemini tab is open. A blue glow briefly appears, then the extension captures the visible IXL tab, switches to Gemini, waits for the screenshot preview to appear, enters “Give me the straightforward answer to this IXL question.”, and tries Enter with Send-button/form fallbacks. When Gemini finishes, it copies only recognized response content; if it can't isolate the answer, it copies nothing.
 
 This version targets Gemini only. Gemini's page layout can change; if its upload, send, or response controls are incompatible, the extension reports an error and may leave the prompt ready for manual sending.
 

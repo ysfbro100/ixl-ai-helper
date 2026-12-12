@@ -100,12 +100,6 @@ async function sendScreenshotToGemini(screenshot) {
     throw new Error("Gemini's image upload control was not found.");
   }
 
-  const transfer = new DataTransfer();
-  transfer.items.add(file);
-  fileInput.files = transfer.files;
-  fileInput.dispatchEvent(new Event("input", { bubbles: true }));
-  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
-
   const composer = deepQueryAll(
     'rich-textarea [contenteditable="true"], ' +
     '[contenteditable="true"][role="textbox"], ' +
@@ -114,6 +108,56 @@ async function sendScreenshotToGemini(screenshot) {
   if (!composer) {
     throw new Error("Gemini's prompt box was not found.");
   }
+
+  const countFilenameInComposer = () => {
+    let current = composer;
+    let count = 0;
+    for (let depth = 0; current && depth < 10; depth += 1) {
+      const text = (current.innerText || current.textContent || "").toLowerCase();
+      count = Math.max(count, text.split(file.name.toLowerCase()).length - 1);
+      const root = current.getRootNode();
+      current = current.parentElement || root.host || null;
+    }
+    return count;
+  };
+  const imagePreviewSources = () => deepQueryAll("img")
+    .filter(image => image.getClientRects().length > 0 &&
+      image.complete &&
+      image.naturalWidth > 0 &&
+      (/^(blob:|data:)/i.test(image.currentSrc || image.src) ||
+        (image.alt || "").includes(file.name)))
+    .map(image => image.currentSrc || image.src);
+  const previousFilenameCount = countFilenameInComposer();
+  const previousPreviewSources = new Set(imagePreviewSources());
+
+  const transfer = new DataTransfer();
+  transfer.items.add(file);
+  fileInput.files = transfer.files;
+  fileInput.dispatchEvent(new Event("input", { bubbles: true }));
+  fileInput.dispatchEvent(new Event("change", { bubbles: true }));
+
+  showPageToast("Waiting for the screenshot to attach...", "#1976d2");
+  let attachedPolls = 0;
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    const newPreview = imagePreviewSources().some(source =>
+      !previousPreviewSources.has(source)
+    );
+    const newFilename = countFilenameInComposer() > previousFilenameCount;
+    const uploading = deepQueryAll('[aria-busy="true"], [role="progressbar"]')
+      .some(element => element.getClientRects().length > 0);
+
+    if ((newPreview || newFilename) && !uploading) {
+      attachedPolls += 1;
+      if (attachedPolls >= 3) break;
+    } else {
+      attachedPolls = 0;
+    }
+    await new Promise(resolve => setTimeout(resolve, 250));
+  }
+  if (attachedPolls < 3) {
+    throw new Error("Gemini never showed the screenshot attachment. I did not send the prompt.");
+  }
+  await new Promise(resolve => setTimeout(resolve, 800));
 
   const prompt = "Give me the straightforward answer to this IXL question.";
   composer.focus();
