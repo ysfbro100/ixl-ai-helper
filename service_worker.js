@@ -51,7 +51,41 @@ function showBlueAura() {
   setTimeout(() => aura.remove(), 1000);
 }
 
-async function sendScreenshotToGemini(screenshot) {
+function focusIxlAnswerBox() {
+  const fields = [...document.querySelectorAll(
+    'input:not([type="hidden"]):not([type="file"]):not([type="submit"]), ' +
+    'textarea, [contenteditable="true"], [role="textbox"]'
+  )].filter(element =>
+    element.getClientRects().length > 0 &&
+    !element.disabled &&
+    !element.readOnly
+  );
+  const ranked = fields.map(element => {
+    const details = [
+      element.getAttribute("aria-label"),
+      element.getAttribute("placeholder"),
+      element.getAttribute("name"),
+      element.id,
+      typeof element.className === "string" ? element.className : ""
+    ].filter(Boolean).join(" ").toLowerCase();
+    let score = /answer|response|type.*here|enter.*here/.test(details) ? 10 : 0;
+    if (element.closest("main")) score += 2;
+    if (element.matches('[contenteditable="true"], [role="textbox"]')) score += 2;
+    if (/\b(search|filter|navigation)\b/.test(details)) score -= 10;
+    return { element, score };
+  }).sort((a, b) => b.score - a.score);
+  const target = ranked[0];
+  if (!target || target.score < 2) {
+    return { ok: false, error: "Could not identify the IXL answer box." };
+  }
+
+  target.element.scrollIntoView({ block: "center", behavior: "smooth" });
+  target.element.focus();
+  target.element.click();
+  return { ok: true };
+}
+
+async function sendScreenshotToGemini(screenshot, sourceTabId) {
   function deepQueryAll(selector, root = document) {
     const found = [];
     const visited = new Set();
@@ -88,6 +122,21 @@ async function sendScreenshotToGemini(screenshot) {
     ].join(";");
     document.documentElement.appendChild(toast);
     setTimeout(() => toast.remove(), 5000);
+  }
+
+  async function returnToIxl() {
+    try {
+      const result = await chrome.runtime.sendMessage({
+        type: "ixl-ai-helper-focus-answer",
+        tabId: sourceTabId
+      });
+      if (!result?.ok) {
+        showPageToast("Answer copied, but I couldn't focus the IXL answer box.", "#b45309");
+      }
+    } catch (error) {
+      console.error("Could not return to the IXL answer box:", error);
+      showPageToast("Answer copied, but I couldn't return to IXL.", "#b45309");
+    }
   }
 
   const response = await fetch(screenshot);
@@ -307,6 +356,7 @@ async function sendScreenshotToGemini(screenshot) {
         try {
           await navigator.clipboard.writeText(answer);
           showPageToast("Gemini answer copied to clipboard.", "#16803c");
+          await returnToIxl();
           return;
         } catch (error) {
           console.error("Could not copy the Gemini answer with the Clipboard API:", error);
@@ -322,6 +372,7 @@ async function sendScreenshotToGemini(screenshot) {
         copyField.remove();
         if (copied) {
           showPageToast("Gemini answer copied to clipboard.", "#16803c");
+          await returnToIxl();
         } else {
           showPageToast("Gemini finished, but copying failed. Nothing else was copied.", "#b45309");
         }
@@ -331,6 +382,30 @@ async function sendScreenshotToGemini(screenshot) {
     showPageToast("Still waiting for Gemini's answer. Copy it manually when ready.", "#b45309");
   })();
 }
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (sender.id !== chrome.runtime.id ||
+      message?.type !== "ixl-ai-helper-focus-answer" ||
+      !Number.isInteger(message.tabId)) {
+    return;
+  }
+
+  (async () => {
+    const tab = await chrome.tabs.get(message.tabId);
+    if (!isIxLTab(tab)) throw new Error("The source tab is no longer an IXL page.");
+    await chrome.tabs.update(tab.id, { active: true });
+    await chrome.windows.update(tab.windowId, { focused: true });
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: focusIxlAnswerBox
+    });
+    sendResponse(result?.result || { ok: false });
+  })().catch(error => {
+    console.error("Could not focus the IXL answer box:", error);
+    sendResponse({ ok: false, error: error.message });
+  });
+  return true;
+});
 
 chrome.commands.onCommand.addListener(async command => {
   if (command !== "capture-and-send") return;
@@ -367,7 +442,7 @@ chrome.commands.onCommand.addListener(async command => {
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: target.id },
       func: sendScreenshotToGemini,
-      args: [screenshot]
+      args: [screenshot, source.id]
     });
     if (result?.result?.error) {
       notify(result.result.error);
